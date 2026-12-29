@@ -3,6 +3,7 @@ package com.android.consumely.ui.scanner
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -30,8 +31,11 @@ import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
-@OptIn(ExperimentalMaterial3Api::class)
+private const val TAG = "BarcodeScannerScreen"
+
 @Composable
 fun BarcodeScannerScreen(
     onBarcodeScanned: (String) -> Unit,
@@ -58,7 +62,10 @@ fun BarcodeScannerScreen(
                 title = { Text(stringResource(R.string.nav_scanner)) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.btn_cancel))
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.btn_cancel)
+                        )
                     }
                 }
             )
@@ -102,18 +109,38 @@ fun CameraPreview(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var hasScanned by remember { mutableStateOf(false) }
+    val currentOnBarcodeScanned by rememberUpdatedState(onBarcodeScanned)
 
+    val hasScanned = remember { AtomicBoolean(false) }
+    val isDisposed = remember { AtomicBoolean(false) }
+    val cameraProviderRef = remember { AtomicReference<ProcessCameraProvider?>(null) }
+    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    val scanner = remember { BarcodeScanning.getClient() }
     val cameraProviderFuture = remember { ProcessCameraProvider.getInstance(context) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            isDisposed.set(true)
+            cameraProviderRef.getAndSet(null)?.unbindAll()
+            scanner.close()
+            cameraExecutor.shutdown()
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(
             factory = { ctx ->
                 val previewView = PreviewView(ctx)
-                val executor = ContextCompat.getMainExecutor(ctx)
+                val mainExecutor = ContextCompat.getMainExecutor(ctx)
 
                 cameraProviderFuture.addListener({
-                    val cameraProvider = cameraProviderFuture.get()
+                    if (isDisposed.get()) return@addListener
+
+                    val cameraProvider = runCatching { cameraProviderFuture.get() }
+                        .onFailure { Log.e(TAG, "Failed to obtain ProcessCameraProvider", it) }
+                        .getOrNull() ?: return@addListener
+
+                    cameraProviderRef.set(cameraProvider)
 
                     val preview = Preview.Builder().build().also {
                         it.surfaceProvider = previewView.surfaceProvider
@@ -123,31 +150,34 @@ fun CameraPreview(
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .build()
 
-                    val scanner = BarcodeScanning.getClient()
-
-                    imageAnalysis.setAnalyzer(Executors.newSingleThreadExecutor()) { imageProxy ->
+                    imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
+                        if (isDisposed.get() || hasScanned.get()) {
+                            imageProxy.close()
+                            return@setAnalyzer
+                        }
                         processImageProxy(scanner, imageProxy) { barcode ->
-                            if (!hasScanned) {
-                                hasScanned = true
-                                onBarcodeScanned(barcode)
+                            if (!isDisposed.get() && hasScanned.compareAndSet(false, true)) {
+                                mainExecutor.execute {
+                                    if (!isDisposed.get()) {
+                                        currentOnBarcodeScanned(barcode)
+                                    }
+                                }
                             }
                         }
                     }
-
-                    val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
 
                     try {
                         cameraProvider.unbindAll()
                         cameraProvider.bindToLifecycle(
                             lifecycleOwner,
-                            cameraSelector,
+                            CameraSelector.DEFAULT_BACK_CAMERA,
                             preview,
                             imageAnalysis
                         )
                     } catch (e: Exception) {
-                        e.printStackTrace()
+                        Log.e(TAG, "Failed to bind camera use cases", e)
                     }
-                }, executor)
+                }, mainExecutor)
 
                 previewView
             },

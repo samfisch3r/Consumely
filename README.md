@@ -7,14 +7,14 @@
 ## 🌟 Key Features
 
 - **Offline-First Inventory Management**: Powered by Room Database for instantaneous UI performance without loading spinners.
-- **Smart Location Rules & Freezer Age Badges**:
+- **Smart Location Rules & Status-Colored Cards**:
   - Pre-populated default locations (*Pantry, Fridge, Freezer, Basement*).
-  - Items stored in **Freezer** locations automatically display **Yellow Warning Badges** (at 6 months) and **Red Alert Badges** (at 9 months) when no explicit expiration date is specified.
-  - Explicit expiration dates take precedence over default age rules.
-- **Quantity Steppers**: Quick `+` and `-` buttons on item cards to easily adjust stock counts.
+  - Items stored in **Freezer** locations automatically transition to **Yellow Warning** (at 6 months) and **Red Alert** (at 9 months) cards when no explicit expiration date is set.
+  - Explicit expiration dates take precedence over freezer age rules.
+- **Quantity Steppers & Undo Delete**: Quick `+` and `-` buttons on item cards to adjust stock counts, with an Undo snackbar when removing items.
 - **On-Device Barcode Scanner & Product Lookup**:
   - Uses CameraX and **Google ML Kit Barcode Scanning** running 100% on-device (no cloud AI keys required).
-  - Queries the **Open Food Facts** database (`ch.openfoodfacts.org`) to auto-fill German or English product names.
+  - Queries the **Open Food Facts** database (`world.openfoodfacts.org`) to auto-fill German or English product names.
 - **Multi-Device Cloud Synchronization**:
   - Two-way delta sync via **JSONBin.io** using Last-Write-Wins (LWW) timestamp conflict resolution.
   - Automatic in-app sync on app startup and whenever data changes are saved.
@@ -30,7 +30,7 @@
 - **UI Framework**: [Jetpack Compose Material 3](https://developer.android.com/jetpack/compose)
 - **Language**: Kotlin 2.x
 - **Local Storage**: [Room Database](https://developer.android.com/training/data-storage/room) (with KSP schema export and AutoMigrations)
-- **Networking**: Retrofit 2 + OkHttp 4 + `kotlinx.serialization`
+- **Networking**: Retrofit 3 + OkHttp 5 + `kotlinx.serialization`
 - **Camera & ML**: CameraX + [Google ML Kit Barcode Scanning](https://developers.google.com/ml-kit/vision/barcode-scanning)
 - **Navigation**: Jetpack Compose Navigation
 - **Architecture Pattern**: MVVM with reactive `Flow` data streams

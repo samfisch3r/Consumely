@@ -13,9 +13,6 @@ import com.android.consumely.data.local.dao.LocationDao
 import com.android.consumely.data.local.entity.ItemEntity
 import com.android.consumely.data.local.entity.LocationEntity
 import com.android.consumely.data.local.model.LocationType
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 @Database(
     entities = [LocationEntity::class, ItemEntity::class],
@@ -42,53 +39,23 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
-                val instance = Room.databaseBuilder(
+                INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "consumely_database"
                 )
-                .addCallback(object : Callback() {
-                    override fun onCreate(db: SupportSQLiteDatabase) {
-                        super.onCreate(db)
-                        CoroutineScope(Dispatchers.IO).launch {
-                            getDatabase(context).locationDao().insertAll(
-                                listOf(
-                                    LocationEntity(
-                                        id = PANTRY_ID,
-                                        name = "Pantry",
-                                        type = LocationType.PANTRY,
-                                        isDefault = true,
-                                        sortOrder = 0
-                                    ),
-                                    LocationEntity(
-                                        id = FRIDGE_ID,
-                                        name = "Fridge",
-                                        type = LocationType.FRIDGE,
-                                        isDefault = true,
-                                        sortOrder = 1
-                                    ),
-                                    LocationEntity(
-                                        id = FREEZER_ID,
-                                        name = "Freezer",
-                                        type = LocationType.FREEZER,
-                                        isDefault = true,
-                                        sortOrder = 2
-                                    ),
-                                    LocationEntity(
-                                        id = BASEMENT_ID,
-                                        name = "Basement",
-                                        type = LocationType.PANTRY,
-                                        isDefault = true,
-                                        sortOrder = 3
-                                    )
-                                )
-                            )
+                    .addCallback(object : Callback() {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            super.onCreate(db)
+                            val sql = "INSERT OR IGNORE INTO locations (id, name, type, isDefault, sortOrder) VALUES (?, ?, ?, ?, ?)"
+                            db.execSQL(sql, arrayOf<Any>(PANTRY_ID, "Pantry", LocationType.PANTRY.name, 1, 0))
+                            db.execSQL(sql, arrayOf<Any>(FRIDGE_ID, "Fridge", LocationType.FRIDGE.name, 1, 1))
+                            db.execSQL(sql, arrayOf<Any>(FREEZER_ID, "Freezer", LocationType.FREEZER.name, 1, 2))
+                            db.execSQL(sql, arrayOf<Any>(BASEMENT_ID, "Basement", LocationType.PANTRY.name, 1, 3))
                         }
-                    }
-                })
-                .build()
-                INSTANCE = instance
-                instance
+                    })
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

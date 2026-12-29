@@ -3,14 +3,18 @@ package com.android.consumely.util
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.android.consumely.MainActivity
 import com.android.consumely.R
 import com.android.consumely.data.local.AppDatabase
+import com.android.consumely.data.local.model.LocationType
 import com.android.consumely.data.local.preferences.SettingsManager
 import com.android.consumely.ui.inventory.ItemStatusGroup
 import com.android.consumely.ui.inventory.calculateItemStatusGroup
@@ -38,7 +42,11 @@ object NotificationHelper {
 
     suspend fun checkAndNotifyExpiringItems(context: Context) = withContext(Dispatchers.IO) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
                 return@withContext
             }
         }
@@ -46,11 +54,20 @@ object NotificationHelper {
         createNotificationChannel(context)
 
         val db = AppDatabase.getDatabase(context)
-        val settings = SettingsManager(context)
         val itemsWithLoc = db.itemDao().getAllItemsWithLocationFlow().first()
 
-        val yellowMonths = settings.yellowThresholdMonths
-        val redMonths = settings.redThresholdMonths
+        val yellowMonths = SettingsManager.DEFAULT_YELLOW_MONTHS
+        val redMonths = SettingsManager.DEFAULT_RED_MONTHS
+
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
 
         for (itemWithLoc in itemsWithLoc) {
             val item = itemWithLoc.item
@@ -65,25 +82,36 @@ object NotificationHelper {
                     redMonths = redMonths
                 )
 
+                val isFreezerRule = item.expiryDate == null && location.type == LocationType.FREEZER
                 val message = when (statusGroup) {
-                    ItemStatusGroup.EXPIRED -> context.getString(R.string.status_expired)
-                    ItemStatusGroup.EXPIRING_SOON -> context.getString(R.string.status_expiring_soon)
+                    ItemStatusGroup.EXPIRED -> if (isFreezerRule) {
+                        context.resources.getQuantityString(R.plurals.status_freezer_months, redMonths, redMonths)
+                    } else {
+                        context.getString(R.string.status_expired)
+                    }
+                    ItemStatusGroup.EXPIRING_SOON -> if (isFreezerRule) {
+                        context.resources.getQuantityString(R.plurals.status_freezer_months, yellowMonths, yellowMonths)
+                    } else {
+                        context.getString(R.string.status_expiring_soon)
+                    }
                     ItemStatusGroup.FRESH -> null
                 }
 
                 if (message != null) {
-                    val title = item.name
                     val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-                        .setSmallIcon(R.mipmap.ic_launcher)
-                        .setContentTitle(title)
+                        .setSmallIcon(R.drawable.ic_stat_consumely)
+                        .setContentTitle(item.name)
                         .setContentText(message)
+                        .setContentIntent(pendingIntent)
                         .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                         .setAutoCancel(true)
 
                     val notificationId = item.id.hashCode()
-                    runCatching {
+                    try {
                         NotificationManagerCompat.from(context).notify(notificationId, builder.build())
                         db.itemDao().updateHasNotifiedExpiry(item.id, true)
+                    } catch (_: SecurityException) {
+                        // Notification permission may have been revoked between check and notify
                     }
                 }
             }

@@ -2,7 +2,6 @@
     <string name="app_name">Consumely</string>
 
     <!-- Navigation -->
-    <string name="nav_inventory">Inventory</string>
     <string name="nav_add_item">Add Item</string>
     <string name="nav_edit_item">Edit Item</string>
     <string name="nav_settings">Settings</string>
@@ -14,11 +13,6 @@
     <string name="location_fridge">Fridge</string>
     <string name="location_freezer">Freezer</string>
     <string name="location_basement">Basement</string>
-
-    <!-- Location Types -->
-    <string name="location_type_pantry">Pantry / Room Temp</string>
-    <string name="location_type_fridge">Fridge</string>
-    <string name="location_type_freezer">Freezer</string>
 
     <!-- Item Fields -->
     <string name="label_item_name">Item Name</string>
@@ -33,10 +27,14 @@
     <string name="btn_save">Save</string>
     <string name="btn_cancel">Cancel</string>
     <string name="btn_delete">Delete</string>
+    <string name="btn_undo">Undo</string>
+    <string name="btn_clear">Clear</string>
+    <string name="btn_decrease_quantity">Decrease quantity</string>
+    <string name="btn_increase_quantity">Increase quantity</string>
     <string name="btn_scan_barcode">Scan Barcode</string>
-    <string name="btn_add_location">Add Custom Location</string>
     <string name="btn_sync_now">Sync Now</string>
     <string name="btn_clear_expiry">Clear Date</string>
+    <string name="btn_select_expiry">Select Date</string>
 
     <!-- Search & Sort -->
     <string name="hint_search">Search items…</string>
@@ -47,12 +45,12 @@
     <string name="sort_quantity">Quantity</string>
 
     <!-- Status Badges & Notifications -->
-    <string name="status_fresh">Fresh</string>
     <string name="status_expiring_soon">Expiring Soon</string>
     <string name="status_expired">Expired</string>
-    <string name="status_freezer_warning">In Freezer > %1$d mos</string>
-    <string name="status_freezer_alert">In Freezer > %1$d mos</string>
-    <string name="no_expiry_set">No Expiration Date</string>
+    <plurals name="status_freezer_months">
+        <item quantity="one">In Freezer > %1$d month</item>
+        <item quantity="other">In Freezer > %1$d months</item>
+    </plurals>
     <string name="notification_channel_name">Food Expiration &amp; Freezer Alerts</string>
     <string name="notification_channel_desc">Notifications for items expiring or reaching freezer age thresholds</string>
 
@@ -60,20 +58,18 @@
     <string name="title_sync_settings">JSONBin Cloud Sync</string>
     <string name="label_api_key">JSONBin Key ($2a$10$…)</string>
     <string name="label_bin_id">Bin ID</string>
-    <string name="status_sync_idle">Not Synced Yet</string>
+    <string name="label_last_synced">Last Synced: %1$s</string>
     <string name="status_syncing">Syncing with JSONBin…</string>
     <string name="status_sync_success">Synced successfully</string>
     <string name="status_sync_failed">Sync failed: %1$s</string>
-    <string name="title_threshold_settings">Freezer Warning Thresholds</string>
-    <string name="label_yellow_threshold">Yellow Warning (Months)</string>
-    <string name="label_red_threshold">Red Alert (Months)</string>
-    <string name="title_locations_settings">Manage Locations</string>
+    <string name="status_sync_failed_generic">Sync failed</string>
 
     <!-- Scanner & Messages -->
     <string name="msg_camera_permission_required">Camera permission is required to scan barcodes.</string>
     <string name="btn_grant_permission">Grant Permission</string>
     <string name="msg_point_at_barcode">Point camera at a product barcode</string>
-    <string name="msg_product_found">Product found: %1$s</string>
     <string name="msg_product_not_found">Barcode scanned. Product not found in database.</string>
+    <string name="msg_barcode_lookup_failed">Barcode lookup failed. Please enter the name manually.</string>
     <string name="msg_no_items">No items found in this location.</string>
+    <string name="msg_item_deleted">Removed \"%1$s\"</string>
 </resources>

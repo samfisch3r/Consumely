@@ -9,37 +9,57 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.consumely.R
 import com.android.consumely.data.local.entity.getDisplayName
 import com.android.consumely.data.local.model.ItemWithLocation
-import com.android.consumely.data.local.model.LocationType
-import java.text.DateFormat
-import java.util.Date
-import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InventoryScreen(
     viewModel: InventoryViewModel,
     onEditItemClick: (String) -> Unit,
+    onAddItemClick: () -> Unit,
+    onScanBarcodeClick: () -> Unit,
     onSettingsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val resources = LocalResources.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     var sortMenuExpanded by remember { mutableStateOf(false) }
+
+    fun showUndoDeleteSnackbar(itemId: String, itemName: String, previousQuantity: Int) {
+        coroutineScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = resources.getString(R.string.msg_item_deleted, itemName),
+                actionLabel = resources.getString(R.string.btn_undo),
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.restoreItem(itemId, previousQuantity)
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -59,6 +79,32 @@ fun InventoryScreen(
                     }
                 }
             )
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SmallFloatingActionButton(
+                    onClick = onScanBarcodeClick,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.QrCodeScanner,
+                        contentDescription = stringResource(R.string.nav_scanner)
+                    )
+                }
+
+                FloatingActionButton(
+                    onClick = onAddItemClick
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = stringResource(R.string.nav_add_item)
+                    )
+                }
+            }
         },
         modifier = modifier
     ) { innerPadding ->
@@ -81,6 +127,16 @@ fun InventoryScreen(
                     onValueChange = { viewModel.setSearchQuery(it) },
                     placeholder = { Text(stringResource(R.string.hint_search)) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (uiState.searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                                Icon(
+                                    imageVector = Icons.Default.Clear,
+                                    contentDescription = stringResource(R.string.btn_clear)
+                                )
+                            }
+                        }
+                    },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
                     shape = RoundedCornerShape(24.dp)
@@ -88,35 +144,42 @@ fun InventoryScreen(
 
                 Box {
                     IconButton(onClick = { sortMenuExpanded = true }) {
-                        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = stringResource(R.string.sort_by))
+                        Icon(
+                            Icons.AutoMirrored.Filled.Sort,
+                            contentDescription = stringResource(R.string.sort_by)
+                        )
                     }
                     DropdownMenu(
                         expanded = sortMenuExpanded,
                         onDismissRequest = { sortMenuExpanded = false }
                     ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.sort_expiry_date)) },
+                        SortOptionMenuItem(
+                            label = stringResource(R.string.sort_expiry_date),
+                            selected = uiState.sortOrder == SortOrder.EXPIRY_DATE,
                             onClick = {
                                 viewModel.setSortOrder(SortOrder.EXPIRY_DATE)
                                 sortMenuExpanded = false
                             }
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.sort_date_added)) },
+                        SortOptionMenuItem(
+                            label = stringResource(R.string.sort_date_added),
+                            selected = uiState.sortOrder == SortOrder.DATE_ADDED,
                             onClick = {
                                 viewModel.setSortOrder(SortOrder.DATE_ADDED)
                                 sortMenuExpanded = false
                             }
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.sort_name)) },
+                        SortOptionMenuItem(
+                            label = stringResource(R.string.sort_name),
+                            selected = uiState.sortOrder == SortOrder.NAME,
                             onClick = {
                                 viewModel.setSortOrder(SortOrder.NAME)
                                 sortMenuExpanded = false
                             }
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.sort_quantity)) },
+                        SortOptionMenuItem(
+                            label = stringResource(R.string.sort_quantity),
+                            selected = uiState.sortOrder == SortOrder.QUANTITY,
                             onClick = {
                                 viewModel.setSortOrder(SortOrder.QUANTITY)
                                 sortMenuExpanded = false
@@ -167,7 +230,7 @@ fun InventoryScreen(
                         .weight(1f)
                         .imePadding(),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 80.dp)
+                    contentPadding = PaddingValues(bottom = 88.dp)
                 ) {
                     items(uiState.items, key = { it.item.id }) { itemWithLoc ->
                         ItemCard(
@@ -175,15 +238,56 @@ fun InventoryScreen(
                             yellowThresholdMonths = uiState.yellowThresholdMonths,
                             redThresholdMonths = uiState.redThresholdMonths,
                             onCardClick = { onEditItemClick(itemWithLoc.item.id) },
-                            onIncrement = { viewModel.updateQuantity(itemWithLoc.item.id, itemWithLoc.item.quantity, 1) },
-                            onDecrement = { viewModel.updateQuantity(itemWithLoc.item.id, itemWithLoc.item.quantity, -1) },
-                            onDelete = { viewModel.deleteItem(itemWithLoc.item.id) }
+                            onIncrement = {
+                                viewModel.updateQuantity(
+                                    itemWithLoc.item.id,
+                                    itemWithLoc.item.quantity,
+                                    1
+                                )
+                            },
+                            onDecrement = {
+                                val currentQty = itemWithLoc.item.quantity
+                                viewModel.updateQuantity(itemWithLoc.item.id, currentQty, -1)
+                                if (currentQty <= 1) {
+                                    showUndoDeleteSnackbar(
+                                        itemId = itemWithLoc.item.id,
+                                        itemName = itemWithLoc.item.name,
+                                        previousQuantity = currentQty
+                                    )
+                                }
+                            },
+                            onDelete = {
+                                val currentQty = itemWithLoc.item.quantity
+                                viewModel.deleteItem(itemWithLoc.item.id)
+                                showUndoDeleteSnackbar(
+                                    itemId = itemWithLoc.item.id,
+                                    itemName = itemWithLoc.item.name,
+                                    previousQuantity = currentQty
+                                )
+                            }
                         )
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SortOptionMenuItem(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    DropdownMenuItem(
+        text = { Text(label) },
+        trailingIcon = if (selected) {
+            { Icon(imageVector = Icons.Default.Check, contentDescription = null) }
+        } else {
+            null
+        },
+        onClick = onClick
+    )
 }
 
 @Composable
@@ -200,7 +304,13 @@ fun ItemCard(
     val location = itemWithLoc.location
 
     val statusGroup = remember(item, location, yellowThresholdMonths, redThresholdMonths) {
-        calculateItemStatusGroup(item.expiryDate, item.dateAdded, location.type, yellowThresholdMonths, redThresholdMonths)
+        calculateItemStatusGroup(
+            expiryDate = item.expiryDate,
+            dateAdded = item.dateAdded,
+            locationType = location.type,
+            yellowMonths = yellowThresholdMonths,
+            redMonths = redThresholdMonths
+        )
     }
 
     val isDark = isSystemInDarkTheme()
@@ -217,9 +327,9 @@ fun ItemCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             // Left Column: Item Name, Location & Dates
             Column(
@@ -235,7 +345,7 @@ fun ItemCard(
                 )
 
                 Text(
-                    text = "${location.getDisplayName()} • ${stringResource(R.string.label_date_added)}: ${formatDate(item.dateAdded)}",
+                    text = "${location.getDisplayName()} • ${stringResource(R.string.label_date_added)}: ${formatDateAdded(item.dateAdded)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -244,45 +354,49 @@ fun ItemCard(
 
                 item.expiryDate?.let { exp ->
                     Text(
-                        text = "${stringResource(R.string.label_expiry_date)}: ${formatDate(exp)}",
+                        text = "${stringResource(R.string.label_expiry_date)}: ${formatExpiryDate(exp)}",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (exp < System.currentTimeMillis()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                        color = if (isExpiryDateExpired(exp)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            // Right Row: Quantity Stepper & Delete Button
+            // Right Row: Quantity Stepper & Delete Button (full M3 48dp touch targets)
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedIconButton(
-                    onClick = onDecrement,
-                    modifier = Modifier.size(32.dp)
+                    onClick = onDecrement
                 ) {
-                    Text("-", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Icon(
+                        imageVector = Icons.Default.Remove,
+                        contentDescription = stringResource(R.string.btn_decrease_quantity),
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
 
                 Text(
                     text = item.quantity.toString(),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 6.dp)
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
 
                 OutlinedIconButton(
-                    onClick = onIncrement,
-                    modifier = Modifier.size(32.dp)
+                    onClick = onIncrement
                 ) {
-                    Text("+", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = stringResource(R.string.btn_increase_quantity),
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
 
                 IconButton(
-                    onClick = onDelete,
-                    modifier = Modifier.size(32.dp)
+                    onClick = onDelete
                 ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
@@ -293,63 +407,4 @@ fun ItemCard(
             }
         }
     }
-}
-
-enum class ItemStatusGroup(
-    val priority: Int,
-    val containerColorLight: Color,
-    val containerColorDark: Color
-) {
-    EXPIRED(
-        priority = 0,
-        containerColorLight = Color(0xFFFFEBEE), // Soft Red
-        containerColorDark = Color(0xFF5A2B2B)   // Lighter soft red for dark mode
-    ),
-    EXPIRING_SOON(
-        priority = 1,
-        containerColorLight = Color(0xFFFFF8E1), // Soft Yellow / Amber
-        containerColorDark = Color(0xFF52441E)   // Lighter soft amber for dark mode
-    ),
-    FRESH(
-        priority = 2,
-        containerColorLight = Color(0xFFE8F5E9), // Soft Green
-        containerColorDark = Color(0xFF29452E)   // Lighter soft green for dark mode
-    )
-}
-
-fun calculateItemStatusGroup(
-    expiryDate: Long?,
-    dateAdded: Long,
-    locationType: LocationType,
-    yellowMonths: Int,
-    redMonths: Int
-): ItemStatusGroup {
-    val now = System.currentTimeMillis()
-
-    if (expiryDate != null) {
-        val daysRemaining = TimeUnit.MILLISECONDS.toDays(expiryDate - now)
-        return when {
-            daysRemaining < 0 -> ItemStatusGroup.EXPIRED
-            daysRemaining <= 3 -> ItemStatusGroup.EXPIRING_SOON
-            else -> ItemStatusGroup.FRESH
-        }
-    }
-
-    if (locationType == LocationType.FREEZER) {
-        val daysInFreezer = TimeUnit.MILLISECONDS.toDays(now - dateAdded)
-        val yellowDays = yellowMonths * 30L
-        val redDays = redMonths * 30L
-
-        return when {
-            daysInFreezer >= redDays -> ItemStatusGroup.EXPIRED
-            daysInFreezer >= yellowDays -> ItemStatusGroup.EXPIRING_SOON
-            else -> ItemStatusGroup.FRESH
-        }
-    }
-
-    return ItemStatusGroup.FRESH
-}
-
-fun formatDate(millis: Long): String {
-    return DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(millis))
 }

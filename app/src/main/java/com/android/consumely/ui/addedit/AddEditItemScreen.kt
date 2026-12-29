@@ -1,14 +1,18 @@
 package com.android.consumely.ui.addedit
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -16,13 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.consumely.R
 import com.android.consumely.data.local.entity.getDisplayName
-import java.text.DateFormat
-import java.util.Date
+import com.android.consumely.ui.inventory.formatExpiryDate
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddEditItemScreen(
     viewModel: AddEditViewModel,
@@ -32,18 +34,12 @@ fun AddEditItemScreen(
     onScanBarcodeClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val uiState by viewModel.uiState.collectAsState()
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var locationMenuExpanded by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
 
-    LaunchedEffect(itemId) {
-        viewModel.loadItem(itemId)
-    }
-
-    LaunchedEffect(scannedBarcode) {
-        if (!scannedBarcode.isNullOrBlank()) {
-            viewModel.onBarcodeScanned(scannedBarcode)
-        }
+    LaunchedEffect(itemId, scannedBarcode) {
+        viewModel.initialize(itemId = itemId, initialScannedBarcode = scannedBarcode)
     }
 
     LaunchedEffect(uiState.isSaved) {
@@ -65,10 +61,38 @@ fun AddEditItemScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.btn_cancel))
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.btn_cancel)
+                        )
                     }
                 }
             )
+        },
+        bottomBar = {
+            Surface(tonalElevation = 2.dp) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(16.dp)
+                ) {
+                    Button(
+                        onClick = { viewModel.saveItem() },
+                        enabled = uiState.name.isNotBlank(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.btn_save),
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                }
+            }
         },
         modifier = modifier
     ) { innerPadding ->
@@ -77,8 +101,7 @@ fun AddEditItemScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(16.dp)
-                .verticalScroll(rememberScrollState())
-                .imePadding(),
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Barcode Scan Button & Info
@@ -95,16 +118,25 @@ fun AddEditItemScreen(
                 )
             }
 
-            if (uiState.isLoadingBarcode) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-
-            uiState.barcodeError?.let { err ->
-                Text(
-                    text = err,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
-                )
+            when (uiState.barcodeStatus) {
+                BarcodeLookupStatus.Loading -> {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                BarcodeLookupStatus.NotFound -> {
+                    Text(
+                        text = stringResource(R.string.msg_product_not_found),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                BarcodeLookupStatus.Error -> {
+                    Text(
+                        text = stringResource(R.string.msg_barcode_lookup_failed),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                BarcodeLookupStatus.Idle -> Unit
             }
 
             // Item Name Field
@@ -170,7 +202,10 @@ fun AddEditItemScreen(
                         onClick = { viewModel.onQuantityChanged(uiState.quantity - 1) },
                         enabled = uiState.quantity > 1
                     ) {
-                        Text("-", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Icon(
+                            imageVector = Icons.Default.Remove,
+                            contentDescription = stringResource(R.string.btn_decrease_quantity)
+                        )
                     }
 
                     Text(
@@ -183,26 +218,45 @@ fun AddEditItemScreen(
                     OutlinedIconButton(
                         onClick = { viewModel.onQuantityChanged(uiState.quantity + 1) }
                     ) {
-                        Text("+", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = stringResource(R.string.btn_increase_quantity)
+                        )
                     }
                 }
             }
 
-            // Optional Expiration Date Field
+            // Optional Expiration Date Field (tap anywhere on field to open picker)
+            val dateFieldInteractionSource = remember { MutableInteractionSource() }
+            LaunchedEffect(dateFieldInteractionSource) {
+                dateFieldInteractionSource.interactions.collect { interaction ->
+                    if (interaction is PressInteraction.Release) {
+                        showDatePicker = true
+                    }
+                }
+            }
+
             OutlinedTextField(
-                value = uiState.expiryDate?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)) } ?: "",
+                value = uiState.expiryDate?.let { formatExpiryDate(it) } ?: "",
                 onValueChange = {},
                 readOnly = true,
+                interactionSource = dateFieldInteractionSource,
                 label = { Text(stringResource(R.string.label_optional_expiry)) },
                 trailingIcon = {
                     Row {
                         if (uiState.expiryDate != null) {
                             IconButton(onClick = { viewModel.onExpiryDateChanged(null) }) {
-                                Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.btn_clear_expiry))
+                                Icon(
+                                    Icons.Default.Clear,
+                                    contentDescription = stringResource(R.string.btn_clear_expiry)
+                                )
                             }
                         }
                         IconButton(onClick = { showDatePicker = true }) {
-                            Icon(Icons.Default.CalendarToday, contentDescription = null)
+                            Icon(
+                                Icons.Default.CalendarToday,
+                                contentDescription = stringResource(R.string.btn_select_expiry)
+                            )
                         }
                     }
                 },
@@ -235,23 +289,6 @@ fun AddEditItemScreen(
                 ) {
                     DatePicker(state = datePickerState)
                 }
-            }
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            // Save Button
-            Button(
-                onClick = { viewModel.saveItem() },
-                enabled = uiState.name.isNotBlank(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.btn_save),
-                    style = MaterialTheme.typography.titleMedium
-                )
             }
         }
     }

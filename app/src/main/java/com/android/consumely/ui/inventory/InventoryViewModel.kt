@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.android.consumely.data.local.AppDatabase
 import com.android.consumely.data.local.entity.LocationEntity
+import com.android.consumely.data.local.entity.getDisplayName
 import com.android.consumely.data.local.model.ItemWithLocation
 import com.android.consumely.data.local.preferences.SettingsManager
 import com.android.consumely.data.remote.jsonbin.SyncRepository
@@ -28,15 +29,20 @@ data class InventoryUiState(
     val items: List<ItemWithLocation> = emptyList(),
     val searchQuery: String = "",
     val sortOrder: SortOrder = SortOrder.EXPIRY_DATE,
-    val yellowThresholdMonths: Int = 6,
-    val redThresholdMonths: Int = 9
+    val yellowThresholdMonths: Int = SettingsManager.DEFAULT_YELLOW_MONTHS,
+    val redThresholdMonths: Int = SettingsManager.DEFAULT_RED_MONTHS
+)
+
+private data class FilterState(
+    val selectedLocationId: String?,
+    val searchQuery: String,
+    val sortOrder: SortOrder
 )
 
 class InventoryViewModel(application: Application) : AndroidViewModel(application) {
 
     private val db = AppDatabase.getDatabase(application)
-    private val settingsManager = SettingsManager(application)
-    private val syncRepository = SyncRepository(db)
+    private val syncRepository = SyncRepository.getInstance(db)
 
     private val _selectedLocationId = MutableStateFlow<String?>(null)
     private val _searchQuery = MutableStateFlow("")
@@ -47,46 +53,56 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         viewModelScope.launch {
-            runCatching {
-                syncRepository.syncIfConfigured(getApplication())
-            }
-            runCatching {
+            syncRepository.syncIfConfigured(getApplication())
+            try {
                 NotificationHelper.checkAndNotifyExpiringItems(getApplication())
+            } catch (_: Exception) {
+                // Ignore notification errors on startup
             }
         }
+
+        val filterFlow = combine(_selectedLocationId, _searchQuery, _sortOrder, ::FilterState)
 
         viewModelScope.launch {
             combine(
                 db.locationDao().getAllLocationsFlow(),
                 db.itemDao().getAllItemsWithLocationFlow(),
-                _selectedLocationId,
-                _searchQuery,
-                _sortOrder
-            ) { locations, allItemsWithLoc, selectedLocId, query, sort ->
-                val filteredByLoc = if (selectedLocId == null) {
-                    allItemsWithLoc
-                } else {
-                    allItemsWithLoc.filter { it.item.locationId == selectedLocId }
+                filterFlow
+            ) { locations, allItemsWithLoc, filter ->
+                val validSelectedLocId = filter.selectedLocationId?.takeIf { selectedId ->
+                    locations.any { it.id == selectedId }
                 }
 
+                val filteredByLoc = if (validSelectedLocId == null) {
+                    allItemsWithLoc
+                } else {
+                    allItemsWithLoc.filter { it.item.locationId == validSelectedLocId }
+                }
+
+                val query = filter.searchQuery
                 val filteredByQuery = if (query.isBlank()) {
                     filteredByLoc
                 } else {
+                    val appContext = getApplication<Application>()
                     filteredByLoc.filter {
                         it.item.name.contains(query, ignoreCase = true) ||
-                        it.location.name.contains(query, ignoreCase = true)
+                            it.location.name.contains(query, ignoreCase = true) ||
+                            it.location.getDisplayName(appContext).contains(query, ignoreCase = true)
                     }
                 }
 
-                val sorted = when (sort) {
+                val yellowMonths = SettingsManager.DEFAULT_YELLOW_MONTHS
+                val redMonths = SettingsManager.DEFAULT_RED_MONTHS
+
+                val sorted = when (filter.sortOrder) {
                     SortOrder.EXPIRY_DATE -> filteredByQuery.sortedWith(
                         compareBy<ItemWithLocation> {
                             calculateItemStatusGroup(
                                 expiryDate = it.item.expiryDate,
                                 dateAdded = it.item.dateAdded,
                                 locationType = it.location.type,
-                                yellowMonths = settingsManager.yellowThresholdMonths,
-                                redMonths = settingsManager.redThresholdMonths
+                                yellowMonths = yellowMonths,
+                                redMonths = redMonths
                             ).priority
                         }.thenBy { it.item.name.lowercase() }
                     )
@@ -97,12 +113,12 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
 
                 InventoryUiState(
                     locations = locations,
-                    selectedLocationId = selectedLocId,
+                    selectedLocationId = validSelectedLocId,
                     items = sorted,
                     searchQuery = query,
-                    sortOrder = sort,
-                    yellowThresholdMonths = settingsManager.yellowThresholdMonths,
-                    redThresholdMonths = settingsManager.redThresholdMonths
+                    sortOrder = filter.sortOrder,
+                    yellowThresholdMonths = yellowMonths,
+                    redThresholdMonths = redMonths
                 )
             }.collect { state ->
                 _uiState.value = state
@@ -130,18 +146,21 @@ class InventoryViewModel(application: Application) : AndroidViewModel(applicatio
             } else {
                 db.itemDao().updateQuantity(itemId, newQuantity)
             }
-            runCatching {
-                syncRepository.syncIfConfigured(getApplication())
-            }
+            syncRepository.syncIfConfigured(getApplication())
         }
     }
 
     fun deleteItem(itemId: String) {
         viewModelScope.launch {
             db.itemDao().softDelete(itemId)
-            runCatching {
-                syncRepository.syncIfConfigured(getApplication())
-            }
+            syncRepository.syncIfConfigured(getApplication())
+        }
+    }
+
+    fun restoreItem(itemId: String, quantity: Int) {
+        viewModelScope.launch {
+            db.itemDao().restore(itemId, quantity.coerceAtLeast(1))
+            syncRepository.syncIfConfigured(getApplication())
         }
     }
 }
